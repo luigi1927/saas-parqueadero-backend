@@ -1,5 +1,6 @@
 import type { IClienteMensualRepository } from '../../domain/repositories/IClienteMensualRepository.js';
 import type { ITicketRepository } from '../../domain/repositories/ITicketRepository.js';
+import { mensualidadVigenteEnFecha } from '../../domain/services/VigenciaMensualidad.js';
 import { RegistrarEntradaUseCase } from './RegistrarEntradaUseCase.js';
 import { RegistrarSalidaUseCase } from './RegistrarSalidaUseCase.js';
 
@@ -8,7 +9,8 @@ export class GestionarMovimientoMensualQrUseCase {
         private readonly clienteRepository: IClienteMensualRepository,
         private readonly ticketRepository: ITicketRepository,
         private readonly registrarEntradaUseCase: RegistrarEntradaUseCase,
-        private readonly registrarSalidaUseCase: RegistrarSalidaUseCase
+        private readonly registrarSalidaUseCase: RegistrarSalidaUseCase,
+        private readonly ahora: () => Date = () => new Date()
     ) { }
 
     private async buscarClienteValido(codigoQr: string) {
@@ -30,7 +32,10 @@ export class GestionarMovimientoMensualQrUseCase {
         if (cliente.estado === 'CANCELADA') {
             throw new Error('La mensualidad está cancelada. No se puede registrar el ingreso.');
         }
-        const vigente = cliente.fechaVencimiento >= new Date();
+        if (!Number.isFinite(cliente.fechaVencimiento.getTime())) {
+            throw new Error('La fecha de vencimiento de la mensualidad es inválida. No se permite el ingreso.');
+        }
+        const vigente = mensualidadVigenteEnFecha(cliente.fechaVencimiento, cliente.estado, this.ahora());
         if (!vigente) {
             const vencidaEn = cliente.fechaVencimiento.toLocaleDateString('es-CO');
             throw new Error(`Mensualidad VENCIDA (venció el ${vencidaEn}). No se permite el ingreso. Renuévala antes de entrar.`);

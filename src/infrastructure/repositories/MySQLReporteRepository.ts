@@ -243,9 +243,9 @@ export class MySQLReporteRepository implements IReporteRepository {
                    turno.monto_inicial_base AS montoInicial, turno.estado AS estadoTurno,
                    turno.monto_efectivo_declarado AS declarado,
                    (SELECT IFNULL(SUM(ticket.total_pagado), 0) FROM tickets ticket
-                    WHERE ticket.turno_salida_id = turno.id AND ticket.estado = 'FINALIZADO') AS ingresosOcasionales,
+                    WHERE ticket.turno_salida_id = turno.id AND ticket.estado = 'FINALIZADO' AND ticket.metodo_pago = 'EFECTIVO') AS ingresosOcasionales,
                    (SELECT IFNULL(SUM(pago.monto), 0) FROM pagos_mensualidades pago
-                    WHERE pago.turno_caja_id = turno.id) AS ingresosMensualidades,
+                    WHERE pago.turno_caja_id = turno.id AND pago.metodo_pago = 'EFECTIVO') AS ingresosMensualidades,
                    (SELECT IFNULL(SUM(egreso.monto), 0) FROM egresos_caja_menor egreso
                     WHERE egreso.turno_caja_id = turno.id) AS egresos
             FROM turnos_caja turno
@@ -619,16 +619,16 @@ export class MySQLReporteRepository implements IReporteRepository {
             SELECT usuario.id AS operarioId, usuario.nombre AS operarioNombre,
                    (SELECT COUNT(*) FROM tickets ticket
                     INNER JOIN turnos_caja turnoIngreso ON turnoIngreso.id = ticket.turno_ingreso_id
-                    WHERE turnoIngreso.usuario_id = usuario.id AND DATE(ticket.fecha_entrada) BETWEEN ? AND ?) AS ingresosRegistrados,
+                    WHERE ticket.parqueadero_id = ? AND turnoIngreso.usuario_id = usuario.id AND DATE(ticket.fecha_entrada) BETWEEN ? AND ?) AS ingresosRegistrados,
                    (SELECT COUNT(*) FROM tickets ticket
                     INNER JOIN turnos_caja turnoSalida ON turnoSalida.id = ticket.turno_salida_id
-                    WHERE turnoSalida.usuario_id = usuario.id AND DATE(ticket.fecha_salida) BETWEEN ? AND ?) AS salidasRegistradas,
+                    WHERE ticket.parqueadero_id = ? AND turnoSalida.usuario_id = usuario.id AND DATE(ticket.fecha_salida) BETWEEN ? AND ?) AS salidasRegistradas,
                    (SELECT COUNT(*) FROM tickets ticket
                     INNER JOIN turnos_caja turnoIngreso ON turnoIngreso.id = ticket.turno_ingreso_id
-                    WHERE turnoIngreso.usuario_id = usuario.id AND ticket.estado = 'ANULADO' AND DATE(ticket.fecha_entrada) BETWEEN ? AND ?) AS anulaciones,
+                    WHERE ticket.parqueadero_id = ? AND turnoIngreso.usuario_id = usuario.id AND ticket.estado = 'ANULADO' AND DATE(ticket.fecha_entrada) BETWEEN ? AND ?) AS anulaciones,
                    (SELECT IFNULL(SUM(ticket.total_pagado), 0) FROM tickets ticket
                     INNER JOIN turnos_caja turnoSalida ON turnoSalida.id = ticket.turno_salida_id
-                    WHERE turnoSalida.usuario_id = usuario.id AND ticket.estado = 'FINALIZADO' AND DATE(ticket.fecha_salida) BETWEEN ? AND ?) AS recaudo
+                    WHERE ticket.parqueadero_id = ? AND turnoSalida.usuario_id = usuario.id AND ticket.estado = 'FINALIZADO' AND DATE(ticket.fecha_salida) BETWEEN ? AND ?) AS recaudo
             FROM usuarios usuario
             INNER JOIN roles rol ON rol.id = usuario.rol_id
             WHERE usuario.parqueadero_id = ? AND rol.nombre IN ('OPERARIO', 'ADMIN_PARQUEADERO')

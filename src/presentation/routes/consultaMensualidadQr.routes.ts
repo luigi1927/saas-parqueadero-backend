@@ -3,13 +3,7 @@ import { MySQLNotificacionesInternasRepository } from '../../infrastructure/repo
 import { MySQLClienteMensualRepository } from '../../infrastructure/repositories/MySQLClienteMensualRepository.js';
 import { MySQLTicketRepository } from '../../infrastructure/repositories/MySQLTicketRepository.js';
 import { ConsultarEstadoMensualidadQrUseCase } from '../../application/use-cases/ConsultarEstadoMensualidadQrUseCase.js';
-import { fechaCalendario } from '../../domain/services/RecordatorioInternoMensualidad.js';
-
-export function mensualidadVigenteEnFecha(vencimiento: Date, estado: string, ahora = new Date()): boolean {
-    if (estado === 'CANCELADA' || !Number.isFinite(vencimiento.getTime())) return false;
-    // La fecha SQL DATE llega como medianoche UTC y representa un día completo.
-    return vencimiento.toISOString().slice(0, 10) >= fechaCalendario(ahora);
-}
+export { mensualidadVigenteEnFecha } from '../../domain/services/VigenciaMensualidad.js';
 
 const router: Router = Router();
 const repo = new MySQLNotificacionesInternasRepository();
@@ -20,7 +14,7 @@ router.get('/:codigo', async (req, res) => {
         if (!codigo) { res.status(400).json({ error: 'Código QR requerido.' }); return; }
         const data = await consultarEstadoQr.ejecutar(codigo);
         const avisoVencimiento = await repo.consultarQr(codigo);
-        res.json({ data: { ...data, mensualidadVigente: mensualidadVigenteEnFecha(data.fechaVencimiento, data.estadoMensualidad), avisoVencimiento } });
+        res.json({ data: { ...data, avisoVencimiento } });
     } catch (error: unknown) {
         if (error instanceof Error && error.message === 'El código QR no corresponde a una mensualidad registrada.') {
             res.status(404).json({ error: error.message }); return;

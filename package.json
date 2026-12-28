@@ -6,7 +6,7 @@
   "scripts": {
     "check": "tsc --noEmit",
     "migrate": "tsx scripts/migrate.ts",
-    "test": "tsx --test src/domain/services/CalcularPeriodoMensualidad.spec.ts src/domain/services/RecordatorioInternoMensualidad.spec.ts src/application/use-cases/NotificacionesInternas.spec.ts src/infrastructure/repositories/NotificacionesInternasSql.spec.ts src/application/use-cases/ConsultarDisponibilidadUseCase.spec.ts src/infrastructure/repositories/MySQLDisponibilidadRepository.spec.ts src/presentation/controllers/DisponibilidadController.spec.ts",
+    "test": "tsx --test src/domain/services/CalcularPeriodoMensualidad.spec.ts src/domain/services/RecordatorioInternoMensualidad.spec.ts src/domain/services/VigenciaMensualidad.spec.ts src/domain/services/CalculadorTarifa.spec.ts src/application/use-cases/NotificacionesInternas.spec.ts src/application/use-cases/ConsultarDisponibilidadUseCase.spec.ts src/application/use-cases/RegresionCoberturaBackend.spec.ts src/infrastructure/repositories/NotificacionesInternasSql.spec.ts src/infrastructure/repositories/MySQLDisponibilidadRepository.spec.ts src/infrastructure/repositories/MySQLParqueaderoRepository.spec.ts src/infrastructure/repositories/MySQLTicketYReporteCorrecciones.spec.ts src/presentation/controllers/DisponibilidadController.spec.ts",
     "dev": "tsx watch src/app.ts",
     "build": "tsc",
     "start": "node dist/app.js"

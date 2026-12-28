@@ -5,11 +5,10 @@ import type { TurnoActivoRow, TarifaActivaRow, TicketConsultaRow } from '../type
 
 export class MySQLTicketRepository implements ITicketRepository {
 
-  async puedeRegistrarEntrada(parqueaderoId: number): Promise<boolean> {
-    const [rows] = await dbPool.execute<RowDataPacket[]>(`
+  private static readonly SQL_CAPACIDAD_ACTIVA = `
       SELECT parqueadero.estado AS estado_parqueadero,
              plan.limite_motos, COUNT(ticket.id) AS vehiculos_activos,
-              suscripcion.estado_pago, suscripcion.fecha_vencimiento
+             suscripcion.estado_pago, suscripcion.fecha_vencimiento
       FROM suscripciones_parqueadero suscripcion
       INNER JOIN planes_saas plan ON plan.id = suscripcion.plan_id
       INNER JOIN parqueaderos parqueadero ON parqueadero.id = suscripcion.parqueadero_id
@@ -23,14 +22,24 @@ export class MySQLTicketRepository implements ITicketRepository {
           LIMIT 1
         )
       GROUP BY parqueadero.estado, plan.limite_motos, suscripcion.estado_pago, suscripcion.fecha_vencimiento
-    `, [parqueaderoId]);
-    const capacidad = rows[0];
+    `;
+
+  private evaluarCapacidad(capacidad?: RowDataPacket): boolean {
     if (!capacidad) return false;
     const suscripcionAprobada = capacidad.estado_pago === 'APROBADO';
     const pruebaGratuita = capacidad.estado_parqueadero === 'PRUEBA_GRATUITA';
-    const suscripcionVigente = capacidad.fecha_vencimiento >= new Date().toISOString().slice(0, 10);
+    const fechaVencimiento = capacidad.fecha_vencimiento instanceof Date
+      ? capacidad.fecha_vencimiento.toISOString().slice(0, 10)
+      : String(capacidad.fecha_vencimiento ?? '').slice(0, 10);
+    const hoyBogota = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date());
+    const suscripcionVigente = fechaVencimiento >= hoyBogota;
     return (pruebaGratuita || (suscripcionAprobada && suscripcionVigente))
       && Number(capacidad.vehiculos_activos) < Number(capacidad.limite_motos);
+  }
+
+  async puedeRegistrarEntrada(parqueaderoId: number): Promise<boolean> {
+    const [rows] = await dbPool.execute<RowDataPacket[]>(MySQLTicketRepository.SQL_CAPACIDAD_ACTIVA, [parqueaderoId]);
+    return this.evaluarCapacidad(rows[0]);
   }
 
   async obtenerOcupacionActual(parqueaderoId: number): Promise<{ activos: number; capacidad: number }> {
@@ -142,26 +151,65 @@ export class MySQLTicketRepository implements ITicketRepository {
   }
 
   async crearTicket(ticket: ITicket): Promise<number> {
-    const query = `
-      INSERT INTO tickets (
-        parqueadero_id, codigo_qr, placa, telefono_whatsapp, 
-        tipo_vehiculo, observaciones_danos, fecha_entrada, estado, turno_ingreso_id
-      )
-      VALUES (?, ?, ?, ?, ?, ?, NOW(), 'ACTIVO', ?)
-    `;
+    const connection = await dbPool.getConnection();
+    try {
+      await connection.beginTransaction();
 
-    const values = [
-      ticket.parqueaderoId,
-      ticket.codigoQr,
-      ticket.placa,
-      ticket.telefonoWhatsapp ?? null,
-      ticket.tipoVehiculo ?? 'OCASIONAL',
-      ticket.observacionesDanos ?? null,
-      ticket.turnoIngresoId
-    ];
+      // 1. Bloquear el parqueadero para serializar ingresos concurrentes (evita condición de carrera TOCTOU)
+      const [parqueaderoRows] = await connection.execute<RowDataPacket[]>(
+        'SELECT id, estado FROM parqueaderos WHERE id = ? FOR UPDATE',
+        [ticket.parqueaderoId]
+      );
+      if (!parqueaderoRows[0]) {
+        throw new Error('El parqueadero especificado no existe.');
+      }
 
-    const [result] = await dbPool.execute<ResultSetHeader>(query, values);
-    return result.insertId;
+      // 2. Verificar dentro de la transacción que la placa no tenga una entrada ACTIVA
+      const [placaRows] = await connection.execute<RowDataPacket[]>(
+        "SELECT id FROM tickets WHERE parqueadero_id = ? AND placa = ? AND estado = 'ACTIVO' LIMIT 1",
+        [ticket.parqueaderoId, ticket.placa]
+      );
+      if (placaRows[0]) {
+        throw new Error(`La moto con placa ${ticket.placa} ya tiene una entrada activa registrada.`);
+      }
+
+      // 3. Verificar suscripción y límite de capacidad de forma atómica bajo el bloqueo
+      const [capacidadRows] = await connection.execute<RowDataPacket[]>(
+        MySQLTicketRepository.SQL_CAPACIDAD_ACTIVA,
+        [ticket.parqueaderoId]
+      );
+      if (!this.evaluarCapacidad(capacidadRows[0])) {
+        throw new Error('El parqueadero alcanzó el límite de vehículos activos de su plan.');
+      }
+
+      // 4. Insertar el ticket
+      const query = `
+        INSERT INTO tickets (
+          parqueadero_id, codigo_qr, placa, telefono_whatsapp, 
+          tipo_vehiculo, observaciones_danos, fecha_entrada, estado, turno_ingreso_id
+        )
+        VALUES (?, ?, ?, ?, ?, ?, NOW(), 'ACTIVO', ?)
+      `;
+
+      const values = [
+        ticket.parqueaderoId,
+        ticket.codigoQr,
+        ticket.placa,
+        ticket.telefonoWhatsapp ?? null,
+        ticket.tipoVehiculo ?? 'OCASIONAL',
+        ticket.observacionesDanos ?? null,
+        ticket.turnoIngresoId
+      ];
+
+      const [result] = await connection.execute<ResultSetHeader>(query, values);
+      await connection.commit();
+      return result.insertId;
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
   }
 
   async finalizarTicket(datos: {

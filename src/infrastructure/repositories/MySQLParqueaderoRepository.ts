@@ -238,11 +238,11 @@ export class MySQLParqueaderoRepository implements IParqueaderoRepository {
                 WHERE id = ? AND parqueadero_id = ? AND estado_pago = 'PENDIENTE'
             `, [suscripcionId, parqueaderoId]);
             if (result.affectedRows !== 1) {
-                await connection.rollback();
                 throw new Error('La suscripción no existe o ya fue confirmada.');
             }
             await connection.execute(`UPDATE parqueaderos SET estado = 'ACTIVO' WHERE id = ?`, [parqueaderoId]);
             await this.registrarAuditoria(connection, parqueaderoId, usuarioId, 'CONFIRMACION_SUSCRIPCION_SAAS', `Suscripción ${suscripcionId} confirmada`);
+            await registrarEventoInterno(connection, `saas:${suscripcionId}`, 'RENOVACION_SAAS', parqueaderoId, { suscripcionId });
             await connection.commit();
             return suscripcionId;
         } catch (error: unknown) {

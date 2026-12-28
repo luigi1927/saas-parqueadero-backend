@@ -1,11 +1,13 @@
 import type { IClienteMensualRepository } from '../../domain/repositories/IClienteMensualRepository.js';
 import type { ITicketRepository } from '../../domain/repositories/ITicketRepository.js';
+import { mensualidadVigenteEnFecha } from '../../domain/services/VigenciaMensualidad.js';
 import type { IConsultaEstadoMensualidadQr } from '../../domain/types/clienteMensual.types.js';
 
 export class ConsultarEstadoMensualidadQrUseCase {
     constructor(
         private readonly clienteRepository: IClienteMensualRepository,
-        private readonly ticketRepository: ITicketRepository
+        private readonly ticketRepository: ITicketRepository,
+        private readonly ahora: () => Date = () => new Date()
     ) { }
 
     async ejecutar(codigoQr: string): Promise<IConsultaEstadoMensualidadQr> {
@@ -14,8 +16,9 @@ export class ConsultarEstadoMensualidadQrUseCase {
             throw new Error('El código QR no corresponde a una mensualidad registrada.');
         }
 
+        const instante = this.ahora();
         const ticketActivo = await this.ticketRepository.buscarTicketActivoPorPlaca(cliente.parqueaderoId, cliente.placa);
-        const mensualidadVigente = cliente.estado !== 'CANCELADA' && cliente.fechaVencimiento >= new Date();
+        const mensualidadVigente = mensualidadVigenteEnFecha(cliente.fechaVencimiento, cliente.estado, instante);
 
         return {
             placa: cliente.placa,
